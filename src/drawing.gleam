@@ -9,7 +9,7 @@ import gleam/int
 import gleam/list
 import gleam/result
 import limits
-import shape.{type Path, type Point, type Shape, ColoredLine, Path, Point}
+import shape.{type Path, type Point, type Shape, ColoredLine, Line, Path, Point}
 
 /// Call the program's draw function on shape_slider, returning its list of
 /// paths or the evaluation error, so the app can show failures.
@@ -48,6 +48,11 @@ fn to_path(v: Value) -> Result(Path, EvalError) {
 
 fn to_shape(v: Value) -> Result(Shape, EvalError) {
   case v {
+    VData("Line", [start, end]) -> {
+  use a <- result.try(to_point(start))
+  use b <- result.try(to_point(end))
+  Ok(Line(a, b))
+}
     VData("ColoredLine", [start, end, color_val]) -> {
       use a <- result.try(to_point(start))
       use b <- result.try(to_point(end))
