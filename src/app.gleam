@@ -125,30 +125,28 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
     ToggleCode -> #(Model(..model, code_open: !model.code_open), effect.none())
 
     // After each keystroke in the editor, evaluate user code and report errors.
-    SetCode(text) ->
-      case run_source(model.shape_slider, text) {
-        // Parsed and evaluated: show the result.
-        Ok(paths) -> #(
-          Model(..model, output: string.inspect(paths), source: text),
-          {
-            let render_paths =
-              list.map(paths, fn(p) { render.render_path(p, "#000000") })
-            render.set_drawing(render_paths)
-            effect.none()
-          },
-        )
-        // Broken (parse or evaluation): show the error.
-        Error(msg) -> #(
-          Model(..model, output: msg, source: text),
-          effect.none(),
-        )
-      }
+    SetCode(text) -> {
+      let drawings =
+        list.map(model.drawings, fn(pair) {
+          let #(name, _) = pair
+          case name == model.current_drawing {
+            True -> #(name, text)
+            False -> pair
+          }
+        })
+
+      data.save_text(data.encode_library(model.current_drawing, drawings))
+      redraw(Model(..model, source: text, drawings: drawings))
+    }
     SetShapeSlider(val) -> {
       let slider = int.parse(val) |> result.unwrap(model.shape_slider)
       redraw(Model(..model, shape_slider: slider))
     }
     SetSpeed(val) -> {
-      let rate = float.parse(val) |> result.unwrap(model.speed)
+      let rate = case int.parse(val) {
+        Ok(n) -> int.to_float(n)
+        Error(_) -> float.parse(val) |> result.unwrap(model.speed)
+      }
       render.set_speed(rate)
       #(Model(..model, speed: rate), effect.none())
     }
@@ -170,12 +168,12 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
                   source: default_code,
                 )
               #(
-  next_model,
-  effect.batch([
-    editor.mount(default_code, SetCode),
-    effect.from(fn(dispatch) { dispatch(SetCode(default_code)) }),
-  ]),
-)
+                next_model,
+                effect.batch([
+                  editor.mount(default_code, SetCode),
+                  effect.from(fn(dispatch) { dispatch(SetCode(default_code)) }),
+                ]),
+              )
             }
           }
         }
@@ -185,12 +183,12 @@ pub fn update(model: Model, msg: Msg) -> #(Model, Effect(Msg)) {
           let next_model =
             Model(..model, current_drawing: selected, source: chosen_src)
           #(
-  next_model,
-  effect.batch([
-    editor.mount(chosen_src, SetCode),
-    effect.from(fn(dispatch) { dispatch(SetCode(chosen_src)) }),
-  ]),
-)
+            next_model,
+            effect.batch([
+              editor.mount(chosen_src, SetCode),
+              effect.from(fn(dispatch) { dispatch(SetCode(chosen_src)) }),
+            ]),
+          )
         }
       }
     SetPaletteColor(hex) -> redraw(Model(..model, palette_color: hex))
@@ -201,7 +199,7 @@ fn redraw(model: Model) -> #(Model, Effect(Msg)) {
   case run_source(model.shape_slider, model.source) {
     Ok(paths) -> {
       let render_paths =
-        list.map(paths, fn(p) { render.render_path(p, "#000000") })
+        list.map(paths, fn(p) { render.render_path(p, model.palette_color) })
       render.set_drawing(render_paths)
       #(Model(..model, output: string.inspect(paths)), effect.none())
     }
@@ -234,12 +232,16 @@ pub fn view(model: Model) -> Element(Msg) {
       list.append(
         list.map(model.drawings, fn(pair) {
           let #(name, _) = pair
-          element.element("option", [
-  attr.attribute("value", name),
-  attr.selected(name == model.current_drawing),
-], [
-            html.text(name),
-          ])
+          element.element(
+            "option",
+            [
+              attr.attribute("value", name),
+              attr.selected(name == model.current_drawing),
+            ],
+            [
+              html.text(name),
+            ],
+          )
         }),
         [
           element.element("option", [attr.attribute("value", "__new__")], [
@@ -256,6 +258,32 @@ fn view_anim(model: Model) -> Element(Msg) {
   html.div([attr.class("canvas-area")], [
     view_reveal_code(model),
     element.element(
+      "label",
+      [
+        attr.style("position", "absolute"),
+        attr.style("top", "8px"),
+        attr.style("right", "12px"),
+        attr.style("z-index", "1"),
+        attr.style("background", "#1a1a2e"),
+        attr.style("color", "white"),
+        attr.style("padding", "4px 8px"),
+      ],
+      [
+        html.text("Line color "),
+        element.element(
+          "input",
+          [
+            attr.type_("color"),
+            attr.style("width", "32px"),
+            attr.value(model.palette_color),
+            attr.attribute("data-test-id", "color-picker"),
+            event.on_input(SetPaletteColor),
+          ],
+          [],
+        ),
+      ],
+    ),
+    element.element(
       "canvas",
       [attr.id("animation-canvas"), attr.class("canvas")],
       [],
@@ -266,10 +294,10 @@ fn view_anim(model: Model) -> Element(Msg) {
       [
         attr.type_("range"),
         attr.attribute("data-test-id", "shape-slider"),
-attr.attribute("min", "0"),
-attr.attribute("max", "100"),
-attr.value(int.to_string(model.shape_slider)),
-event.on_input(SetShapeSlider),
+        attr.attribute("min", "0"),
+        attr.attribute("max", "100"),
+        attr.value(int.to_string(model.shape_slider)),
+        event.on_input(SetShapeSlider),
       ],
       [],
     ),
